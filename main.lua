@@ -1,4 +1,4 @@
--- FluentRay 1.0 | client UI library
+-- FluentRay 1.1 | client UI library
 local player = game:GetService("Players").LocalPlayer
 local input = game:GetService("UserInputService")
 local tween = game:GetService("TweenService")
@@ -6,7 +6,7 @@ local json = game:GetService("HttpService")
 local rgb, pos, dim = Color3.fromRGB, UDim2.fromOffset, UDim2.new
 local ink, panel, card = rgb(12,17,23), rgb(18,25,32), rgb(32,41,51)
 local white, gray, rail = rgb(241,248,252), rgb(165,183,194), rgb(66,81,95)
-local FR = {Version="1.0", Options={}, Unloaded=true}
+local FR = {Version="1.1", Options={}, Unloaded=true}
 local function make(kind,parent,props,radius)
     local obj = Instance.new(kind)
     for k,v in pairs(props) do obj[k]=v end
@@ -95,13 +95,79 @@ function FR:CreateWindow(config)
     root.BackgroundTransparency=.07
     root.Active=true
     local scale=make("UIScale",root,{Scale=1})
-    local function fit()
-        local v=gui.AbsoluteSize
-        scale.Scale=math.clamp(math.min((v.X-16)/734,(v.Y-16)/482),.15,1)
-        root.Position=dim(.5,0,.5,0)
+    local minW,minH,maxW,maxH=660,410,1920,1400
+    local function integer(n,lo,hi)
+        return math.clamp(math.floor(n+.5),lo,hi)
     end
-    listen(gui:GetPropertyChangedSignal("AbsoluteSize"),fit)
-    fit()
+    local defaultW=integer(config.Width or 804,minW,maxW)
+    local defaultH=integer(config.Height or 552,minH,maxH)
+    local defaultScale=integer(config.ScalePercent or 100,75,150)
+    local width,height,percent=defaultW,defaultH,defaultScale
+    local left,top,actualW,actualH
+    local function place(x,y)
+        local v=gui.AbsoluteSize
+        left=math.clamp(x,0,math.max(0,v.X-actualW))
+        top=math.clamp(y,0,math.max(0,v.Y-actualH))
+        root.Position=pos(left+actualW/2,top+actualH/2)
+    end
+    local function fit(center)
+        local v=gui.AbsoluteSize
+        local roomX,roomY=math.max(1,v.X-16),math.max(1,v.Y-16)
+        local z=math.min(percent/100,roomX/minW,roomY/minH)
+        local w=math.min(width,math.max(minW,math.floor(roomX/z)))
+        local h=math.min(height,math.max(minH,math.floor(roomY/z)))
+        scale.Scale=z
+        root.Size=pos(w,h)
+        actualW,actualH=w*z,h*z
+        if center or not left then
+            place((v.X-actualW)/2,(v.Y-actualH)/2)
+        else
+            place(left,top)
+        end
+    end
+    listen(gui:GetPropertyChangedSignal("AbsoluteSize"),function()
+        drag=nil
+        fit(true)
+    end)
+    fit(true)
+    function W:GetSize() return width,height,percent end
+    local sizeControls
+    local syncing=false
+    function W:SetSize(w,h,p)
+        width=integer(w or width,minW,maxW)
+        height=integer(h or height,minH,maxH)
+        percent=integer(p or percent,75,150)
+        fit(false)
+        if sizeControls then
+            syncing=true
+            for i,n in ipairs({width,height,percent}) do
+                if sizeControls[i].Value~=n then sizeControls[i]:SetValue(n) end
+            end
+            syncing=false
+        end
+    end
+    function W:ResetSize()
+        self:SetSize(defaultW,defaultH,defaultScale)
+        fit(true)
+    end
+    function W:AddResizeControls(tab)
+        if sizeControls then return end
+        tab:AddSection("Window size")
+        local function slider(id,title,desc,lo,hi,value,suffix,apply)
+            return tab:AddSlider(id,{Title=title,Description=desc,Min=lo,Max=hi,
+                Default=value,Suffix=suffix,Callback=function(n)
+                    if not syncing then apply(n) end
+                end})
+        end
+        sizeControls={
+            slider("FRWidth","Width","Drag the lower-right corner to resize.",minW,maxW,defaultW,"",function(n) W:SetSize(n) end),
+            slider("FRHeight","Height","Show more rows without scrolling.",minH,maxH,defaultH,"",function(n) W:SetSize(nil,n) end),
+            slider("FRScale","UI scale","Adjust text and controls to fit your screen.",75,150,defaultScale,"%",function(n) W:SetSize(nil,nil,n) end)
+        }
+        self:SetSize(width,height,percent)
+        tab:AddButton({Title="Reset window",Description="Restore the default size and center the hub.",
+            Action="Reset",Callback=function() W:ResetSize() end})
+    end
     local border=make("UIStroke",root,{Thickness=1.4,Transparency=.55})
     local logo=box(root,16,16,36,36,accent,10)
     local mark=label(logo,"FR",0,0,36,36,16,ink,true)
@@ -124,6 +190,27 @@ function FR:CreateWindow(config)
     local list=scroll(area,12,52,512,340)
     local empty=label(list,"No matching controls",8,0,484,42,14,gray)
     empty.Visible=false
+    search.Size=dim(1,-502,0,34)
+    clear.Position=dim(1,-159,0,17)
+    mini.Position=dim(1,-104,0,17)
+    close.Position=dim(1,-57,0,17)
+    side.Size=dim(0,166,1,-140)
+    footer.Position=dim(0,20,1,-47)
+    area.Size=dim(1,-200,1,-98)
+    heading.Size=dim(1,-34,0,44)
+    list.Size=dim(1,-22,1,-62)
+    empty.Size=dim(1,-28,0,42)
+    local grip=button(root,"",0,0,40,30)
+    grip.Name="ResizeGrip"
+    grip.Position=dim(1,-40,1,-30)
+    grip.AutoButtonColor=false
+    grip.Active=true
+    grip.ZIndex=4
+    for i=0,2 do
+        local stroke=box(grip,10+5*i,11+4*i,22-5*i,2,accent,1)
+        stroke.Rotation=-45
+        tint(function() stroke.BackgroundColor3=accent end)
+    end
     tint(function()
         border.Color=accent
         logo.BackgroundColor3=accent
@@ -153,29 +240,41 @@ function FR:CreateWindow(config)
         end)
     end
     draggable(handle,function(start)
-        local origin=root.AbsolutePosition+root.AbsoluteSize/2
+        local x,y=left,top
+        return function(p) place(x+p.X-start.X,y+p.Y-start.Y) end
+    end)
+    draggable(grip,function(start)
+        local z=scale.Scale
+        local w,h=actualW/z,actualH/z
+        local started=false
+        local v=gui.AbsoluteSize
+        local limitX=math.max(minW,math.floor((v.X-math.max(16,left))/z))
+        local limitY=math.max(minH,math.floor((v.Y-math.max(16,top))/z))
         return function(p)
-            local v,s=gui.AbsoluteSize,root.AbsoluteSize/2
-            root.Position=pos(math.clamp(origin.X+p.X-start.X,s.X,math.max(s.X,v.X-s.X)),
-                math.clamp(origin.Y+p.Y-start.Y,s.Y,math.max(s.Y,v.Y-s.Y)))
+            if not started and p.X==start.X and p.Y==start.Y then return end
+            started=true
+            W:SetSize(math.min(limitX,w+(p.X-start.X)/z),math.min(limitY,h+(p.Y-start.Y)/z))
         end
     end)
+    listen(input.WindowFocusReleased,function() drag=nil end)
     listen(input.InputChanged,function(i)
         if drag and (drag.source==i or (drag.source.UserInputType==Enum.UserInputType.MouseButton1
             and i.UserInputType==Enum.UserInputType.MouseMovement)) then drag.move(i.Position) end
     end)
     listen(input.InputEnded,function(i)
-        if drag and i==drag.source then drag=nil end
+        if drag and (i==drag.source or (i.UserInputType==Enum.UserInputType.MouseButton1 and drag.source.UserInputType==i.UserInputType)) then drag=nil end
     end)
     local modal
     function W:Dialog(d)
         if modal then modal:Destroy() end
         modal=box(root,0,0,734,482,ink,16,"TextButton")
+        modal.Size=dim(1,0,1,0)
         modal.Text=""
         modal.AutoButtonColor=false
         modal.BackgroundTransparency=.23
         modal.ZIndex=10
         local dialog=box(modal,167,147,400,188,card,12)
+        dialog.Position=dim(.5,-200,.5,-94)
         label(dialog,d.Title,20,12,360,36,18,white,true)
         local body=label(dialog,d.Content or "",20,48,360,70,14,gray)
         body.TextWrapped=true
@@ -261,6 +360,9 @@ function FR:CreateWindow(config)
         local width=d.Full and 474 or 265
         local title=label(f,d.Title,14,section and 0 or 7,width,23,section and 12 or 14,white,true)
         local desc=label(f,d.Description or d.Content or "",14,30,width,h-34,12,gray)
+        f.Size=dim(1,-10,0,h)
+        title.Size=dim(1,width-502,0,23)
+        desc.Size=dim(1,width-502,0,h-34)
         desc.TextWrapped=true
         desc.TextYAlignment=Enum.TextYAlignment.Top
         if section then tint(function() title.TextColor3=accent end) end
@@ -335,6 +437,7 @@ function FR:CreateWindow(config)
     function Tab:AddButton(d)
         local o=rowFor(self,d,66)
         local b=button(o.frame,d.Action or "Run  →",360,15,126,36,ink)
+        b.Position=dim(1,-142,0,15)
         tint(function() b.TextColor3=accent end)
         b.Activated:Connect(function() call(d.Callback) end)
         return o
@@ -348,8 +451,11 @@ function FR:CreateWindow(config)
             animate(dot,{Position=pos(v and 25 or 3,3),BackgroundColor3=v and ink or white})
         end)
         track=box(o.frame,438,20,48,26,rail,14)
+        track.Position=dim(1,-64,0,20)
         dot=box(track,3,3,20,20,white,10)
-        button(o.frame,"",0,0,502,66).Activated:Connect(function() o:SetValue(not o.Value) end)
+        local toggleHit=button(o.frame,"",0,0,502,66)
+        toggleHit.Size=dim(1,0,1,0)
+        toggleHit.Activated:Connect(function() o:SetValue(not o.Value) end)
         tint(o.draw)
         return o
     end
@@ -373,12 +479,15 @@ function FR:CreateWindow(config)
         value=label(o.frame,"",300,6,186,22,13,accent,true)
         value.TextXAlignment=Enum.TextXAlignment.Right
         local hit=button(o.frame,"",300,25,186,36)
+        value.Position=dim(1,-202,0,6)
+        hit.Position=dim(1,-202,0,25)
         local bar=box(hit,0,16,186,5,rail,3)
         fill=box(bar,0,0,0,5,accent,3)
         knob=box(bar,0,-4,13,13,white,7)
         draggable(hit,function()
+            local x,len=bar.AbsolutePosition.X,math.max(1,bar.AbsoluteSize.X)
             return function(p)
-                o:SetValue(lo+(hi-lo)*math.clamp((p.X-bar.AbsolutePosition.X)/math.max(1,bar.AbsoluteSize.X),0,1))
+                o:SetValue(lo+(hi-lo)*math.clamp((p.X-x)/len,0,1))
             end
         end)
         tint(o.draw)
@@ -392,17 +501,20 @@ function FR:CreateWindow(config)
             if type(v)=="string" and table.find(values,v) then return v end
         end,function(_,v) b.Text=v.."    ▼" end)
         b=button(o.frame,"",300,15,186,36,ink)
+        b.Position=dim(1,-202,0,15)
         b.TextTruncate=Enum.TextTruncate.AtEnd
         local menu=scroll(o.frame,12,64,478,math.min(#values*36,144))
+        menu.Size=dim(1,-24,0,math.min(#values*36,144))
         menu.Visible=false
         menu.CanvasSize=pos(0,#values*36)
         local function expand(open)
             menu.Visible=open
-            o.frame.Size=pos(502,open and 74+menu.Size.Y.Offset or 66)
+            o.frame.Size=dim(1,-10,0,open and 74+menu.Size.Y.Offset or 66)
             layout()
         end
         for i,v in ipairs(values) do
             local choice=button(menu,v,0,(i-1)*36,470,32,ink)
+            choice.Size=dim(1,-8,0,32)
             choice.Activated:Connect(function() expand(false) o:SetValue(v) end)
         end
         b.Activated:Connect(function() expand(not menu.Visible) end)
@@ -415,6 +527,7 @@ function FR:CreateWindow(config)
             if type(v)=="string" and #v<=(d.MaxLength or 256) then return v end
         end,function(_,v) f.Text=v end)
         f=field(o.frame,d.Placeholder or "Enter text",300,16,186)
+        f.Position=dim(1,-202,0,16)
         f.FocusLost:Connect(function() if not o:SetValue(f.Text) then o.draw() end end)
         o.TextBox=f
         o.draw()
@@ -429,6 +542,7 @@ function FR:CreateWindow(config)
         o.action=d.Callback
         table.insert(keys,o)
         b=button(o.frame,"",300,15,186,36,ink)
+        b.Position=dim(1,-202,0,15)
         b.Activated:Connect(function()
             if capture then capture.draw() end
             capture=o
